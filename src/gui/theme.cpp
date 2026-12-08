@@ -53,7 +53,8 @@ const ImWchar* fa_icon_ranges() {
             ICON_FA_NETWORK_WIRED, ICON_FA_COMPACT_DISC, ICON_FA_SHUFFLE, ICON_FA_SLIDERS,
             ICON_FA_DESKTOP, ICON_FA_FILE_LINES, ICON_FA_HEADPHONES, ICON_FA_WAVE_SQUARE,
             ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE, ICON_FA_CODE, ICON_FA_BOOKMARK,
-            ICON_FA_LAYER_GROUP, ICON_FA_WAND_MAGIC_SPARKLES
+            ICON_FA_LAYER_GROUP, ICON_FA_WAND_MAGIC_SPARKLES,
+            ICON_FA_CHEVRON_LEFT, ICON_FA_CHEVRON_RIGHT
         };
         for (const char* ic : icons) builder.AddText(ic);
         builder.BuildRanges(&ranges);
@@ -477,23 +478,29 @@ bool begin_folder_tabs(UiContext& ui, const char* id, const FolderTabItem* tabs,
     if (!tabs || count <= 0) return false;
     active_index = std::clamp(active_index, 0, count - 1);
 
+    struct FolderTabScrollState {
+        float scroll_x = 0.0f;
+        float target_scroll_x = 0.0f;
+        int last_active = -1;
+    };
+    static std::unordered_map<ImGuiID, FolderTabScrollState> s_tab_scroll;
+
     const auto& c = ui.colors;
     const float icon_gap = 6.0f;
     const float base_pad_x = 12.0f;
-    const float min_pad_x = 7.0f;
     const float tab_h = std::round(ImGui::GetTextLineHeight() + 18.0f);
     const float tab_r = 9.0f;
     const float inactive_drop = 2.0f;
-    const float base_gap = 3.0f;
-    const float min_gap = 2.0f;
+    const float tab_gap = 3.0f;
 
     std::vector<ImVec2> icon_sz(static_cast<size_t>(count));
     std::vector<ImVec2> label_sz(static_cast<size_t>(count));
     std::vector<float> content_w(static_cast<size_t>(count));
     std::vector<float> tab_w(static_cast<size_t>(count));
-    std::vector<bool> clipped(static_cast<size_t>(count), false);
+    std::vector<float> local_x0(static_cast<size_t>(count));
+    std::vector<float> local_x1(static_cast<size_t>(count));
 
-    float total_content_w = 0.0f;
+    float cur_local_x = 0.0f;
     for (int i = 0; i < count; ++i) {
         const char* ic = tabs[i].icon ? tabs[i].icon : "";
         const char* lbl = tabs[i].label ? tabs[i].label : "";
@@ -503,77 +510,141 @@ bool begin_folder_tabs(UiContext& ui, const char* id, const FolderTabItem* tabs,
         if (ic[0] && lbl[0]) cw += icon_sz[i].x + icon_gap;
         else if (ic[0]) cw += icon_sz[i].x;
         content_w[i] = cw;
-        total_content_w += cw;
+        tab_w[i] = std::round(cw + base_pad_x * 2.0f);
+        local_x0[i] = cur_local_x;
+        local_x1[i] = cur_local_x + tab_w[i];
+        cur_local_x = local_x1[i] + tab_gap;
     }
-
-    const float avail_w = std::max(120.0f, ImGui::GetContentRegionAvail().x);
-    float effective_pad_x = base_pad_x;
-    float effective_gap = base_gap;
-
-    const float natural_total = total_content_w + static_cast<float>(count) * (base_pad_x * 2.0f) +
-                                static_cast<float>(std::max(0, count - 1)) * base_gap;
-    if (natural_total <= avail_w) {
-        for (int i = 0; i < count; ++i) {
-            tab_w[i] = std::round(content_w[i] + base_pad_x * 2.0f);
-        }
-    } else {
-        effective_gap = min_gap;
-        const float gaps_total = static_cast<float>(std::max(0, count - 1)) * effective_gap;
-        const float min_pad_total = total_content_w + static_cast<float>(count) * (min_pad_x * 2.0f) + gaps_total;
-        if (min_pad_total <= avail_w) {
-            effective_pad_x = (avail_w - total_content_w - gaps_total) / (2.0f * static_cast<float>(count));
-            effective_pad_x = std::clamp(effective_pad_x, min_pad_x, base_pad_x);
-            for (int i = 0; i < count; ++i) {
-                tab_w[i] = std::round(content_w[i] + effective_pad_x * 2.0f);
-            }
-        } else {
-            effective_pad_x = min_pad_x;
-            const float target_sum = std::max(44.0f * static_cast<float>(count), avail_w - gaps_total);
-            const float raw_sum = total_content_w + static_cast<float>(count) * (min_pad_x * 2.0f);
-            const float scale = (raw_sum > 0.0f) ? (target_sum / raw_sum) : 1.0f;
-            for (int i = 0; i < count; ++i) {
-                float w = std::max(44.0f, std::floor((content_w[i] + min_pad_x * 2.0f) * scale));
-                tab_w[i] = w;
-                if (w < content_w[i] + min_pad_x * 2.0f - 0.5f) {
-                    clipped[i] = true;
-                }
-            }
-        }
-    }
+    const float total_tabs_w = local_x1[count - 1];
 
     const ImVec2 bar_pos = ImGui::GetCursorScreenPos();
-    std::vector<float> tab_x0(static_cast<size_t>(count));
-    std::vector<float> tab_x1(static_cast<size_t>(count));
+    const float avail_w = std::max(120.0f, ImGui::GetContentRegionAvail().x);
+    const bool overflowing = (total_tabs_w > avail_w + 0.5f);
+
+    const float arrow_w = 28.0f;
+    const float arrow_gap = 4.0f;
+    const float vp_x0 = overflowing ? (bar_pos.x + arrow_w + arrow_gap) : bar_pos.x;
+    const float vp_x1 = overflowing ? (bar_pos.x + avail_w - arrow_w - arrow_gap) : (bar_pos.x + avail_w);
+    const float vp_w = std::max(40.0f, vp_x1 - vp_x0);
+    const float max_scroll = overflowing ? std::max(0.0f, total_tabs_w - vp_w) : 0.0f;
+
+    const ImGuiID gid = ImGui::GetCurrentWindow()->GetID(id);
+    FolderTabScrollState& st_scroll = s_tab_scroll[gid];
+    if (!overflowing) {
+        st_scroll.scroll_x = 0.0f;
+        st_scroll.target_scroll_x = 0.0f;
+    } else {
+        st_scroll.target_scroll_x = std::clamp(st_scroll.target_scroll_x, 0.0f, max_scroll);
+        st_scroll.scroll_x = std::clamp(st_scroll.scroll_x, 0.0f, max_scroll);
+    }
+
+    // Pass 1: Hit-testing (arrows, horizontal wheel, and visible tabs)
+    bool left_hovered = false;
+    bool right_hovered = false;
+    bool can_left = false;
+    bool can_right = false;
     std::vector<bool> hovered(static_cast<size_t>(count), false);
 
-    float cur_x = bar_pos.x;
-    for (int i = 0; i < count; ++i) {
-        tab_x0[i] = cur_x;
-        tab_x1[i] = cur_x + tab_w[i];
-        cur_x = tab_x1[i] + effective_gap;
-    }
-    out_state.tabs_right = tab_x1[count - 1];
-
-    // Pass 1: Hit-testing
     ImGui::PushID(id);
+    if (overflowing) {
+        can_left = (st_scroll.target_scroll_x > 0.5f);
+        can_right = (st_scroll.target_scroll_x < max_scroll - 0.5f);
+
+        const float arrow_y0 = bar_pos.y + inactive_drop;
+        const float arrow_h = tab_h - inactive_drop;
+
+        ImGui::SetCursorScreenPos(ImVec2(bar_pos.x, arrow_y0));
+        if (ImGui::InvisibleButton("##ftab_left", ImVec2(arrow_w, arrow_h)) && can_left) {
+            float new_target = -1.0f;
+            for (int i = count - 1; i >= 0; --i) {
+                if (local_x0[i] < st_scroll.target_scroll_x - 1.0f) {
+                    new_target = local_x0[i];
+                    break;
+                }
+            }
+            if (new_target < 0.0f) {
+                new_target = st_scroll.target_scroll_x - std::max(120.0f, vp_w * 0.6f);
+            }
+            st_scroll.target_scroll_x = std::clamp(new_target, 0.0f, max_scroll);
+        }
+        left_hovered = ImGui::IsItemHovered();
+        if (left_hovered && can_left) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        }
+
+        ImGui::SetCursorScreenPos(ImVec2(bar_pos.x + avail_w - arrow_w, arrow_y0));
+        if (ImGui::InvisibleButton("##ftab_right", ImVec2(arrow_w, arrow_h)) && can_right) {
+            float new_target = -1.0f;
+            for (int i = 0; i < count; ++i) {
+                if (local_x1[i] > st_scroll.target_scroll_x + vp_w + 1.0f) {
+                    new_target = local_x1[i] - vp_w;
+                    break;
+                }
+            }
+            if (new_target < 0.0f) {
+                new_target = st_scroll.target_scroll_x + std::max(120.0f, vp_w * 0.6f);
+            }
+            st_scroll.target_scroll_x = std::clamp(new_target, 0.0f, max_scroll);
+        }
+        right_hovered = ImGui::IsItemHovered();
+        if (right_hovered && can_right) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        }
+
+        ImGuiIO& io = ImGui::GetIO();
+        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+            ImGui::IsMouseHoveringRect(ImVec2(vp_x0, bar_pos.y), ImVec2(vp_x1, bar_pos.y + tab_h))) {
+            if (io.MouseWheelH != 0.0f) {
+                st_scroll.target_scroll_x = std::clamp(st_scroll.target_scroll_x - io.MouseWheelH * 60.0f, 0.0f, max_scroll);
+            } else if (io.KeyShift && io.MouseWheel != 0.0f) {
+                st_scroll.target_scroll_x = std::clamp(st_scroll.target_scroll_x - io.MouseWheel * 60.0f, 0.0f, max_scroll);
+            }
+        }
+    }
+
     for (int i = 0; i < count; ++i) {
+        const float x0 = vp_x0 + local_x0[i] - st_scroll.scroll_x;
+        const float x1 = vp_x0 + local_x1[i] - st_scroll.scroll_x;
+        const float vis_x0 = overflowing ? std::max(x0, vp_x0) : x0;
+        const float vis_x1 = overflowing ? std::min(x1, vp_x1) : x1;
+        if (vis_x1 <= vis_x0 + 1.0f) continue;
+
         ImGui::PushID(i);
         const float y0 = bar_pos.y + ((i == active_index) ? 0.0f : inactive_drop);
         const float h = tab_h - ((i == active_index) ? 0.0f : inactive_drop);
-        ImGui::SetCursorScreenPos(ImVec2(tab_x0[i], y0));
-        if (ImGui::InvisibleButton("##ftab", ImVec2(tab_w[i], h))) {
+        ImGui::SetCursorScreenPos(ImVec2(vis_x0, y0));
+        if (ImGui::InvisibleButton("##ftab", ImVec2(vis_x1 - vis_x0, h))) {
             active_index = i;
         }
         hovered[i] = ImGui::IsItemHovered();
         if (hovered[i]) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            if (clipped[i] && tabs[i].label && tabs[i].label[0]) {
-                ImGui::SetTooltip("%s", tabs[i].label);
-            }
         }
         ImGui::PopID();
     }
     ImGui::PopID();
+
+    if (overflowing && st_scroll.last_active != active_index) {
+        if (local_x0[active_index] < st_scroll.target_scroll_x) {
+            st_scroll.target_scroll_x = local_x0[active_index];
+        } else if (local_x1[active_index] > st_scroll.target_scroll_x + vp_w) {
+            st_scroll.target_scroll_x = local_x1[active_index] - vp_w;
+        }
+        st_scroll.target_scroll_x = std::clamp(st_scroll.target_scroll_x, 0.0f, max_scroll);
+    }
+    st_scroll.last_active = active_index;
+
+    if (overflowing) {
+        const float diff = st_scroll.target_scroll_x - st_scroll.scroll_x;
+        if (std::abs(diff) > 0.5f) {
+            const float dt = std::min(ImGui::GetIO().DeltaTime, 0.05f);
+            st_scroll.scroll_x += diff * std::min(1.0f, dt * 18.0f);
+            ui.animating = true;
+        } else {
+            st_scroll.scroll_x = st_scroll.target_scroll_x;
+        }
+        st_scroll.scroll_x = std::clamp(st_scroll.scroll_x, 0.0f, max_scroll);
+    }
 
     // Pass 2: Drawing
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -581,17 +652,29 @@ bool begin_folder_tabs(UiContext& ui, const char* id, const FolderTabItem* tabs,
     const ImVec4 hover_fill = c.is_dark ? rgba(29, 35, 49) : rgba(221, 230, 243);
     const ImVec4 idle_border(c.border.x, c.border.y, c.border.z, c.is_dark ? 0.65f : 0.85f);
 
+    if (overflowing) {
+        dl->PushClipRect(ImVec2(vp_x0, bar_pos.y), ImVec2(vp_x1, bar_pos.y + tab_h + 1.0f), true);
+    }
+
     for (int i = 0; i < count; ++i) {
         const bool is_active = (i == active_index);
         const bool is_hovered = hovered[i];
-        const float x0 = tab_x0[i];
-        const float x1 = tab_x1[i];
+        const float x0 = vp_x0 + local_x0[i] - st_scroll.scroll_x;
+        const float x1 = vp_x0 + local_x1[i] - st_scroll.scroll_x;
         const float y0 = bar_pos.y + (is_active ? 0.0f : inactive_drop);
         const float y1 = bar_pos.y + tab_h;
 
         if (is_active) {
-            out_state.active_tab_left = x0;
-            out_state.active_tab_right = x1;
+            float seam_l = x0 + 1.0f;
+            float seam_r = x1 - 1.0f;
+            if (overflowing) {
+                seam_l = std::max(seam_l, vp_x0);
+                seam_r = std::min(seam_r, vp_x1);
+            }
+            if (seam_r > seam_l) {
+                out_state.active_tab_left = seam_l;
+                out_state.active_tab_right = seam_r;
+            }
 
             dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1 + 1.0f),
                               ImGui::ColorConvertFloat4ToU32(c.bg_card), tab_r, ImDrawFlags_RoundCornersTop);
@@ -618,11 +701,8 @@ bool begin_folder_tabs(UiContext& ui, const char* id, const FolderTabItem* tabs,
         const char* lbl = tabs[i].label ? tabs[i].label : "";
         const float text_top = y0 + (is_active ? 2.0f : 0.0f);
         const float inner_h = y1 - text_top;
-        float tx = clipped[i]
-            ? (x0 + effective_pad_x)
-            : std::round(x0 + (tab_w[i] - content_w[i]) * 0.5f);
+        float tx = std::round(x0 + (tab_w[i] - content_w[i]) * 0.5f);
 
-        dl->PushClipRect(ImVec2(x0 + 4.0f, y0), ImVec2(x1 - 4.0f, y1), true);
         if (ic[0]) {
             const float iy = std::round(text_top + (inner_h - icon_sz[i].y) * 0.5f);
             dl->AddText(ImVec2(tx, iy), ImGui::ColorConvertFloat4ToU32(icon_col), ic);
@@ -632,7 +712,62 @@ bool begin_folder_tabs(UiContext& ui, const char* id, const FolderTabItem* tabs,
             const float ly = std::round(text_top + (inner_h - label_sz[i].y) * 0.5f);
             dl->AddText(ImVec2(tx, ly), ImGui::ColorConvertFloat4ToU32(text_col), lbl);
         }
+    }
+
+    if (overflowing) {
+        const float fade_w = 14.0f;
+        const ImU32 fade_opaque = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(c.bg_window.x, c.bg_window.y, c.bg_window.z, 0.85f));
+        const ImU32 fade_clear = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(c.bg_window.x, c.bg_window.y, c.bg_window.z, 0.0f));
+        if (st_scroll.scroll_x > 1.0f) {
+            dl->AddRectFilledMultiColor(ImVec2(vp_x0, bar_pos.y), ImVec2(vp_x0 + fade_w, bar_pos.y + tab_h),
+                                        fade_opaque, fade_clear, fade_clear, fade_opaque);
+        }
+        if (st_scroll.scroll_x < max_scroll - 1.0f) {
+            dl->AddRectFilledMultiColor(ImVec2(vp_x1 - fade_w, bar_pos.y), ImVec2(vp_x1, bar_pos.y + tab_h),
+                                        fade_clear, fade_opaque, fade_opaque, fade_clear);
+        }
         dl->PopClipRect();
+
+        auto draw_arrow_btn = [&](float bx0, float bx1, bool enabled, bool is_hovered, const char* icon) {
+            const float by0 = bar_pos.y + inactive_drop;
+            const float by1 = bar_pos.y + tab_h;
+            const float btn_r = 8.0f;
+            ImVec4 fill;
+            ImVec4 brd;
+            ImVec4 icol;
+            if (!enabled) {
+                fill = ImVec4(idle_fill.x, idle_fill.y, idle_fill.z, 0.45f);
+                brd = ImVec4(c.border.x, c.border.y, c.border.z, 0.35f);
+                icol = ImVec4(c.text_dim.x, c.text_dim.y, c.text_dim.z, 0.35f);
+            } else if (is_hovered) {
+                fill = hover_fill;
+                brd = c.border;
+                icol = c.accent;
+            } else {
+                fill = idle_fill;
+                brd = idle_border;
+                icol = c.text_main;
+            }
+            dl->AddRectFilled(ImVec2(bx0, by0), ImVec2(bx1, by1),
+                              ImGui::ColorConvertFloat4ToU32(fill), btn_r, ImDrawFlags_RoundCornersTop);
+            dl->AddRect(ImVec2(bx0, by0), ImVec2(bx1, by1 + 1.0f),
+                        ImGui::ColorConvertFloat4ToU32(brd), btn_r, ImDrawFlags_RoundCornersTop, 1.0f);
+
+            ImGui::PushFont(ui.font_small);
+            const ImVec2 isz = ImGui::CalcTextSize(icon);
+            const float ix = std::round(bx0 + (bx1 - bx0 - isz.x) * 0.5f);
+            const float iy = std::round(by0 + (by1 - by0 - isz.y) * 0.5f);
+            dl->AddText(ImVec2(ix, iy), ImGui::ColorConvertFloat4ToU32(icol), icon);
+            ImGui::PopFont();
+        };
+
+        draw_arrow_btn(bar_pos.x, bar_pos.x + arrow_w, can_left, left_hovered, ICON_FA_CHEVRON_LEFT);
+        draw_arrow_btn(bar_pos.x + avail_w - arrow_w, bar_pos.x + avail_w, can_right, right_hovered, ICON_FA_CHEVRON_RIGHT);
+        out_state.tabs_right = bar_pos.x + avail_w;
+    } else {
+        out_state.tabs_right = bar_pos.x + total_tabs_w;
     }
 
     ImGui::SetCursorScreenPos(ImVec2(bar_pos.x, bar_pos.y + tab_h));
@@ -667,9 +802,9 @@ void end_folder_tabs(UiContext& ui, const FolderTabState& state) {
         dl->AddRectFilled(panel_min, panel_max, ImGui::ColorConvertFloat4ToU32(c.bg_card), panel_r, corner_flags);
         dl->AddRect(panel_min, panel_max, ImGui::ColorConvertFloat4ToU32(c.border), panel_r, corner_flags, 1.0f);
 
-        if (state.active_tab_right > state.active_tab_left + 2.0f) {
-            const float seam_x0 = std::max(panel_min.x + 1.0f, state.active_tab_left + 1.0f);
-            const float seam_x1 = std::min(panel_max.x - 1.0f, state.active_tab_right - 1.0f);
+        if (state.active_tab_right > state.active_tab_left) {
+            const float seam_x0 = std::max(panel_min.x + 1.0f, state.active_tab_left);
+            const float seam_x1 = std::min(panel_max.x - 1.0f, state.active_tab_right);
             if (seam_x1 > seam_x0) {
                 dl->AddRectFilled(ImVec2(seam_x0, panel_min.y - 1.0f), ImVec2(seam_x1, panel_min.y + 2.0f),
                                   ImGui::ColorConvertFloat4ToU32(c.bg_card));
