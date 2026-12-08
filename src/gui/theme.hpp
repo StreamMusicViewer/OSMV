@@ -53,5 +53,21 @@ bool accent_button(const ThemeColors& c, const char* label, const ImVec2& size =
 bool subtle_button(const ThemeColors& c, const char* label, const ImVec2& size = ImVec2(0, 0));
 bool danger_button(const ThemeColors& c, const char* label, const ImVec2& size = ImVec2(0, 0));
 
+struct FolderTabItem {
+    const char* icon;
+    const char* label;
+};
+
+struct FolderTabState {
+    float active_tab_left = 0.0f;
+    float active_tab_right = 0.0f;
+    float tabs_right = 0.0f;
+    bool open = false;
+};
+
+bool begin_folder_tabs(UiContext& ui, const char* id, const FolderTabItem* tabs, int count, int& active_index, FolderTabState& out_state);
+void end_folder_tabs(UiContext& ui, const FolderTabState& state);
+void folder_section_divider(UiContext& ui);
+
 } // namespace osmv::gui
 

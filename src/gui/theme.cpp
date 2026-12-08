@@ -9,6 +9,7 @@
 #include <cmath>
 #include <filesystem>
 #include <unordered_map>
+#include <vector>
 
 namespace osmv::gui {
 
@@ -469,6 +470,221 @@ bool danger_button(const ThemeColors& c, const char* label, const ImVec2& size) 
     bool res = ImGui::Button(label, size);
     ImGui::PopStyleColor(5);
     return res;
+}
+
+bool begin_folder_tabs(UiContext& ui, const char* id, const FolderTabItem* tabs, int count, int& active_index, FolderTabState& out_state) {
+    out_state = {};
+    if (!tabs || count <= 0) return false;
+    active_index = std::clamp(active_index, 0, count - 1);
+
+    const auto& c = ui.colors;
+    const float icon_gap = 6.0f;
+    const float base_pad_x = 12.0f;
+    const float min_pad_x = 7.0f;
+    const float tab_h = std::round(ImGui::GetTextLineHeight() + 18.0f);
+    const float tab_r = 9.0f;
+    const float inactive_drop = 2.0f;
+    const float base_gap = 3.0f;
+    const float min_gap = 2.0f;
+
+    std::vector<ImVec2> icon_sz(static_cast<size_t>(count));
+    std::vector<ImVec2> label_sz(static_cast<size_t>(count));
+    std::vector<float> content_w(static_cast<size_t>(count));
+    std::vector<float> tab_w(static_cast<size_t>(count));
+    std::vector<bool> clipped(static_cast<size_t>(count), false);
+
+    float total_content_w = 0.0f;
+    for (int i = 0; i < count; ++i) {
+        const char* ic = tabs[i].icon ? tabs[i].icon : "";
+        const char* lbl = tabs[i].label ? tabs[i].label : "";
+        icon_sz[i] = ic[0] ? ImGui::CalcTextSize(ic) : ImVec2(0.0f, 0.0f);
+        label_sz[i] = lbl[0] ? ImGui::CalcTextSize(lbl) : ImVec2(0.0f, 0.0f);
+        float cw = label_sz[i].x;
+        if (ic[0] && lbl[0]) cw += icon_sz[i].x + icon_gap;
+        else if (ic[0]) cw += icon_sz[i].x;
+        content_w[i] = cw;
+        total_content_w += cw;
+    }
+
+    const float avail_w = std::max(120.0f, ImGui::GetContentRegionAvail().x);
+    float effective_pad_x = base_pad_x;
+    float effective_gap = base_gap;
+
+    const float natural_total = total_content_w + static_cast<float>(count) * (base_pad_x * 2.0f) +
+                                static_cast<float>(std::max(0, count - 1)) * base_gap;
+    if (natural_total <= avail_w) {
+        for (int i = 0; i < count; ++i) {
+            tab_w[i] = std::round(content_w[i] + base_pad_x * 2.0f);
+        }
+    } else {
+        effective_gap = min_gap;
+        const float gaps_total = static_cast<float>(std::max(0, count - 1)) * effective_gap;
+        const float min_pad_total = total_content_w + static_cast<float>(count) * (min_pad_x * 2.0f) + gaps_total;
+        if (min_pad_total <= avail_w) {
+            effective_pad_x = (avail_w - total_content_w - gaps_total) / (2.0f * static_cast<float>(count));
+            effective_pad_x = std::clamp(effective_pad_x, min_pad_x, base_pad_x);
+            for (int i = 0; i < count; ++i) {
+                tab_w[i] = std::round(content_w[i] + effective_pad_x * 2.0f);
+            }
+        } else {
+            effective_pad_x = min_pad_x;
+            const float target_sum = std::max(44.0f * static_cast<float>(count), avail_w - gaps_total);
+            const float raw_sum = total_content_w + static_cast<float>(count) * (min_pad_x * 2.0f);
+            const float scale = (raw_sum > 0.0f) ? (target_sum / raw_sum) : 1.0f;
+            for (int i = 0; i < count; ++i) {
+                float w = std::max(44.0f, std::floor((content_w[i] + min_pad_x * 2.0f) * scale));
+                tab_w[i] = w;
+                if (w < content_w[i] + min_pad_x * 2.0f - 0.5f) {
+                    clipped[i] = true;
+                }
+            }
+        }
+    }
+
+    const ImVec2 bar_pos = ImGui::GetCursorScreenPos();
+    std::vector<float> tab_x0(static_cast<size_t>(count));
+    std::vector<float> tab_x1(static_cast<size_t>(count));
+    std::vector<bool> hovered(static_cast<size_t>(count), false);
+
+    float cur_x = bar_pos.x;
+    for (int i = 0; i < count; ++i) {
+        tab_x0[i] = cur_x;
+        tab_x1[i] = cur_x + tab_w[i];
+        cur_x = tab_x1[i] + effective_gap;
+    }
+    out_state.tabs_right = tab_x1[count - 1];
+
+    // Pass 1: Hit-testing
+    ImGui::PushID(id);
+    for (int i = 0; i < count; ++i) {
+        ImGui::PushID(i);
+        const float y0 = bar_pos.y + ((i == active_index) ? 0.0f : inactive_drop);
+        const float h = tab_h - ((i == active_index) ? 0.0f : inactive_drop);
+        ImGui::SetCursorScreenPos(ImVec2(tab_x0[i], y0));
+        if (ImGui::InvisibleButton("##ftab", ImVec2(tab_w[i], h))) {
+            active_index = i;
+        }
+        hovered[i] = ImGui::IsItemHovered();
+        if (hovered[i]) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            if (clipped[i] && tabs[i].label && tabs[i].label[0]) {
+                ImGui::SetTooltip("%s", tabs[i].label);
+            }
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopID();
+
+    // Pass 2: Drawing
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec4 idle_fill = c.is_dark ? rgba(18, 22, 31) : rgba(231, 237, 246);
+    const ImVec4 hover_fill = c.is_dark ? rgba(29, 35, 49) : rgba(221, 230, 243);
+    const ImVec4 idle_border(c.border.x, c.border.y, c.border.z, c.is_dark ? 0.65f : 0.85f);
+
+    for (int i = 0; i < count; ++i) {
+        const bool is_active = (i == active_index);
+        const bool is_hovered = hovered[i];
+        const float x0 = tab_x0[i];
+        const float x1 = tab_x1[i];
+        const float y0 = bar_pos.y + (is_active ? 0.0f : inactive_drop);
+        const float y1 = bar_pos.y + tab_h;
+
+        if (is_active) {
+            out_state.active_tab_left = x0;
+            out_state.active_tab_right = x1;
+
+            dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1 + 1.0f),
+                              ImGui::ColorConvertFloat4ToU32(c.bg_card), tab_r, ImDrawFlags_RoundCornersTop);
+            dl->AddRect(ImVec2(x0, y0), ImVec2(x1, y1 + 1.0f),
+                        ImGui::ColorConvertFloat4ToU32(c.border), tab_r, ImDrawFlags_RoundCornersTop, 1.0f);
+
+            dl->PushClipRect(ImVec2(x0, y0), ImVec2(x1, y0 + 3.0f), true);
+            dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + tab_r * 2.0f),
+                              ImGui::ColorConvertFloat4ToU32(c.accent), tab_r, ImDrawFlags_RoundCornersTop);
+            dl->PopClipRect();
+        } else {
+            const ImVec4& fill = is_hovered ? hover_fill : idle_fill;
+            const ImVec4& brd = is_hovered ? c.border : idle_border;
+            dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1),
+                              ImGui::ColorConvertFloat4ToU32(fill), tab_r, ImDrawFlags_RoundCornersTop);
+            dl->AddRect(ImVec2(x0, y0), ImVec2(x1, y1 + 1.0f),
+                        ImGui::ColorConvertFloat4ToU32(brd), tab_r, ImDrawFlags_RoundCornersTop, 1.0f);
+        }
+
+        const ImVec4 icon_col = is_active ? c.accent : (is_hovered ? c.text_main : c.text_dim);
+        const ImVec4 text_col = (is_active || is_hovered) ? c.text_main : c.text_sub;
+
+        const char* ic = tabs[i].icon ? tabs[i].icon : "";
+        const char* lbl = tabs[i].label ? tabs[i].label : "";
+        const float text_top = y0 + (is_active ? 2.0f : 0.0f);
+        const float inner_h = y1 - text_top;
+        float tx = clipped[i]
+            ? (x0 + effective_pad_x)
+            : std::round(x0 + (tab_w[i] - content_w[i]) * 0.5f);
+
+        dl->PushClipRect(ImVec2(x0 + 4.0f, y0), ImVec2(x1 - 4.0f, y1), true);
+        if (ic[0]) {
+            const float iy = std::round(text_top + (inner_h - icon_sz[i].y) * 0.5f);
+            dl->AddText(ImVec2(tx, iy), ImGui::ColorConvertFloat4ToU32(icon_col), ic);
+            tx += icon_sz[i].x + (lbl[0] ? icon_gap : 0.0f);
+        }
+        if (lbl[0]) {
+            const float ly = std::round(text_top + (inner_h - label_sz[i].y) * 0.5f);
+            dl->AddText(ImVec2(tx, ly), ImGui::ColorConvertFloat4ToU32(text_col), lbl);
+        }
+        dl->PopClipRect();
+    }
+
+    ImGui::SetCursorScreenPos(ImVec2(bar_pos.x, bar_pos.y + tab_h));
+
+    std::string body_id = std::string(id) + "_body";
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
+
+    out_state.open = ImGui::BeginChild(body_id.c_str(), ImVec2(-1.0f, 0.0f),
+                                       ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleColor();
+    return out_state.open;
+}
+
+void end_folder_tabs(UiContext& ui, const FolderTabState& state) {
+    ImGui::EndChild();
+    ImGui::PopStyleVar(3);
+
+    const ImVec2 panel_min = ImGui::GetItemRectMin();
+    const ImVec2 panel_max = ImGui::GetItemRectMax();
+    if (panel_max.x > panel_min.x && panel_max.y > panel_min.y) {
+        const auto& c = ui.colors;
+        const float panel_r = 12.0f;
+        ImDrawFlags corner_flags = ImDrawFlags_RoundCornersBottom;
+        if (state.tabs_right < panel_max.x - panel_r) {
+            corner_flags |= ImDrawFlags_RoundCornersTopRight;
+        }
+
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(panel_min, panel_max, ImGui::ColorConvertFloat4ToU32(c.bg_card), panel_r, corner_flags);
+        dl->AddRect(panel_min, panel_max, ImGui::ColorConvertFloat4ToU32(c.border), panel_r, corner_flags, 1.0f);
+
+        if (state.active_tab_right > state.active_tab_left + 2.0f) {
+            const float seam_x0 = std::max(panel_min.x + 1.0f, state.active_tab_left + 1.0f);
+            const float seam_x1 = std::min(panel_max.x - 1.0f, state.active_tab_right - 1.0f);
+            if (seam_x1 > seam_x0) {
+                dl->AddRectFilled(ImVec2(seam_x0, panel_min.y - 1.0f), ImVec2(seam_x1, panel_min.y + 2.0f),
+                                  ImGui::ColorConvertFloat4ToU32(c.bg_card));
+            }
+        }
+    }
+
+    ImGui::Dummy(ImVec2(0, 6));
+}
+
+void folder_section_divider(UiContext& ui) {
+    (void)ui;
+    ImGui::Dummy(ImVec2(0, 8));
+    ImGui::Separator();
+    ImGui::Dummy(ImVec2(0, 8));
 }
 
 } // namespace osmv::gui
