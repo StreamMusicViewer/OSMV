@@ -21,7 +21,7 @@ if "%VS_PATH%"=="" (
 call "%VS_PATH%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 > nul
 
 echo Configuring OSMV C++20 (Release)...
-cmake -B windows\build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -B windows\build -G Ninja -DCMAKE_BUILD_TYPE=Release -UOSMV_VERSION
 if %ERRORLEVEL% NEQ 0 exit /b 1
 
 rem Force clean compile so localized MSVC /showIncludes never leaves stale .obj offsets when headers change
@@ -34,6 +34,10 @@ ctest --test-dir windows\build --output-on-failure
 if %ERRORLEVEL% NEQ 0 exit /b 1
 
 copy /Y "windows\build\OSMV.exe" "OSMV.exe" > nul
+if %ERRORLEVEL% NEQ 0 (
+    echo ERROR: Could not overwrite OSMV.exe at project root - close running OSMV.exe first.
+    exit /b 1
+)
 echo.
 echo Done! OSMV.exe is ready at project root (no external DLLs required).
 
