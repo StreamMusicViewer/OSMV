@@ -4,6 +4,24 @@ All notable changes to OSMV are documented below.
 
 ---
 
+## v5.2.0 — Auto-Updater, GUI Improvements & macOS Support
+
+### Automatic GitHub Releases Updater
+- **1-Click In-App Updates**: Added a cross-platform GitHub Releases updater (`src/common/updater.cpp`) for Windows, Linux, and macOS with SemVer tag comparison (`releases/latest`).
+- **SHA-256 Verification & Safe Self-Replacement**: Downloads release archives to a temporary folder, verifies `SHA256SUMS.txt` using a built-in FIPS 180-4 SHA-256 implementation, extracts files, and applies updates via `--apply-update` while preserving `settings.json`, `widget_config.json`, `current_song.*`, and `shared/dynamic_text/`.
+- **Settings UI & Sidebar Notification**: Added an **Automatic Updates (GitHub)** card in **Settings** (`autoCheckUpdates` startup toggle throttled to 6 hours, **Check now** button, release notes viewer, download progress bar with cancel, and read-only folder fallback) plus a sidebar notification badge.
+- **Release Tag Version Sync**: Updated `CMakeLists.txt` (`-DOSMV_VERSION`) and `.github/workflows/release.yml` so released binaries embed the exact release tag version.
+
+### GUI & OBS Overlay Studio Polish
+- **Browser/Folder-Style Studio Tabs**: Replaced the **Now Playing** pill buttons with content-sized folder tabs fused with a unified content panel, featuring FontAwesome icons, a top accent stripe on the active tab, and `<` / `>` scroll arrows on narrow windows.
+- **OBS Live Preview Backdrop Controls**: Moved **OBS Checker**, **Dark**, and **Light** switches to the right side of the preview toolbar as compact icon buttons with localized tooltips.
+
+### macOS Support, Timers & Packaging
+- **Native macOS Support**: Added Apple Music / Spotify polling, Menu Bar tray controller, Mach/sysctl system info monitoring, and automated macOS GitHub Actions release builds.
+- **Chrono Timing & Packaging**: Fixed `Chrono Down` / `Chrono Up` timing accuracy, embedded font/logo assets at CMake build time, and added automatic user-local desktop entry/icon registration on Linux for Wayland `app_id`.
+
+---
+
 ## v5.1.0 — OBS Overlay Studio, Automatic Twitch OAuth & Linux Wayland `app_id`
 
 ### OBS Overlay Studio & Previews

@@ -7,7 +7,7 @@
 ![C++20](https://img.shields.io/badge/Language-C%2B%2B20-00599C)
 ![GUI](https://img.shields.io/badge/GUI-Dear%20ImGui-blueviolet)
 
-> **OSMV v5.1.0** is an ultra-lightweight native C++20 companion tool for OBS Studio (Now Playing, Discord Rich Presence, and Snaz-inspired modules: Time, Date, Countdown, Chrono Down/Up, System Info, Textline Changer, Dynamic Files, and Twitch Helix).
+> **OSMV v5.2.0** is an ultra-lightweight native C++20 companion tool for OBS Studio (Now Playing, Discord Rich Presence, and Snaz-inspired modules: Time, Date, Countdown, Chrono Down/Up, System Info, Textline Changer, Dynamic Files, and Twitch Helix).
 
 ---
 

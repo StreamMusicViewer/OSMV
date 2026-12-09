@@ -8,6 +8,7 @@
 #include "common/ipc.hpp"
 #include "common/os_utils.hpp"
 #include "common/settings.hpp"
+#include "common/updater.hpp"
 #include "common/version.hpp"
 
 #include "IconsFontAwesome6.h"
@@ -21,6 +22,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -236,7 +238,7 @@ void render_sidebar(GuiAppState& st, float sidebar_w) {
         ImGui::Separator();
         ImGui::Dummy(ImVec2(0, 8));
 
-        auto nav_item = [&](NavPage page, const char* icon, const char* key, bool active_dot) {
+        auto nav_item = [&](NavPage page, const char* icon, const char* key, bool active_dot, bool accent_dot = false) {
             bool selected = (st.current_page == page);
             ImGui::PushID(static_cast<int>(page));
 
@@ -256,10 +258,11 @@ void render_sidebar(GuiAppState& st, float sidebar_w) {
             if (ImGui::Button(lbl.c_str(), ImVec2(bw, 34))) {
                 st.current_page = page;
             }
-            if (active_dot) {
+            if (active_dot || accent_dot) {
                 ImDrawList* dl = ImGui::GetWindowDrawList();
+                ImVec4 dcol = accent_dot ? c.accent : c.success;
                 dl->AddCircleFilled(ImVec2(p.x + bw - 12.0f, p.y + 17.0f), 3.8f,
-                                    ImGui::ColorConvertFloat4ToU32(c.success));
+                                    ImGui::ColorConvertFloat4ToU32(dcol));
             }
             ImGui::PopStyleVar(2);
             ImGui::PopStyleColor(5);
@@ -279,13 +282,32 @@ void render_sidebar(GuiAppState& st, float sidebar_w) {
         ImGui::Separator();
         ImGui::Dummy(ImVec2(0, 6));
 
-        nav_item(NavPage::Settings, ICON_FA_GEAR, "nav_settings", false);
+        const auto uph = st.update_snap.phase;
+        const bool show_upd_badge = (uph == updater::UpdatePhase::UpdateAvailable ||
+                                     uph == updater::UpdatePhase::Downloading ||
+                                     uph == updater::UpdatePhase::Verifying ||
+                                     uph == updater::UpdatePhase::Extracting ||
+                                     uph == updater::UpdatePhase::ReadyToApply);
+        nav_item(NavPage::Settings, ICON_FA_GEAR, "nav_settings", false, show_upd_badge);
         nav_item(NavPage::Help, ICON_FA_CIRCLE_QUESTION, "nav_help", false);
 
         // Footer aligned to bottom
         float rem_y = ImGui::GetContentRegionAvail().y;
-        float footer_h = 98.0f;
+        float footer_h = show_upd_badge ? 136.0f : 98.0f;
         if (rem_y > footer_h) ImGui::Dummy(ImVec2(0, rem_y - footer_h));
+
+        if (show_upd_badge) {
+            std::string pill_lbl = std::string(ICON_FA_CIRCLE_ARROW_UP "  ") +
+                                   tr(lang, "upd_sidebar_pill") + " " + st.update_snap.release.tag_name;
+            ImGui::PushFont(st.ui.font_small);
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
+            if (accent_button(c, pill_lbl.c_str(), ImVec2(-1, 28))) {
+                st.current_page = NavPage::Settings;
+            }
+            ImGui::PopStyleVar();
+            ImGui::PopFont();
+            ImGui::Dummy(ImVec2(0, 4));
+        }
 
         if (ImGui::GetTime() < st.saved_until) {
             ImGui::PushFont(st.ui.font_small);
@@ -352,11 +374,42 @@ int run_gui() {
     fetch_daemon_state(st);
     sync_album_texture(st);
 
+    updater::cleanup_temp_update_files(os::exe_dir());
+    if (st.settings.general.auto_check_updates) {
+        const int64_t now_epoch = static_cast<int64_t>(std::time(nullptr));
+        if (now_epoch - st.settings.general.last_update_check_epoch >= 6 * 3600) {
+            st.settings.general.last_update_check_epoch = now_epoch;
+            cfg::save_settings(st.settings);
+            st.updater.check_async(false);
+        }
+    }
+
     auto last_poll = std::chrono::steady_clock::now();
 
     while (!backend->should_close() && !st.close_gui_requested && !st.quit_daemon_requested) {
+        st.update_snap = st.updater.snapshot();
+        if (st.update_snap.phase == updater::UpdatePhase::ReadyToApply) {
+            if (st.settings_dirty) {
+                save_and_notify_daemon(st);
+            }
+            std::string apply_err;
+            if (updater::launch_apply_update_helper(
+                    st.update_snap.staged_payload_root,
+                    st.update_snap.staged_install_dir,
+                    apply_err)) {
+                st.close_gui_requested = true;
+                break;
+            }
+            st.updater.set_error(apply_err);
+            st.update_snap = st.updater.snapshot();
+        }
+
+        const bool updater_busy = (st.update_snap.phase == updater::UpdatePhase::Checking ||
+                                   st.update_snap.phase == updater::UpdatePhase::Downloading ||
+                                   st.update_snap.phase == updater::UpdatePhase::Verifying ||
+                                   st.update_snap.phase == updater::UpdatePhase::Extracting);
         bool timers_running = st.snap.chrono_down_running || st.snap.chrono_up_running;
-        double wait_sec = (st.ui.animating || backend->has_active_interaction() || timers_running) ? 0.016 : 0.25;
+        double wait_sec = (st.ui.animating || updater_busy || backend->has_active_interaction() || timers_running) ? 0.016 : 0.25;
         backend->wait_events(wait_sec);
 
         auto now = std::chrono::steady_clock::now();

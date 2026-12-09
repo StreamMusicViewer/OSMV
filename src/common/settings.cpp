@@ -515,7 +515,9 @@ std::string settings_to_json_string(const AppSettings& s, bool pretty) {
         {"accent", s.general.accent},
         {"outputDir", s.general.output_dir},
         {"openGuiOnStartup", s.general.open_gui_on_startup},
-        {"autostart", s.general.autostart}
+        {"autostart", s.general.autostart},
+        {"autoCheckUpdates", s.general.auto_check_updates},
+        {"lastUpdateCheckEpoch", s.general.last_update_check_epoch}
     };
 
     return pretty ? j.dump(2) : j.dump();
@@ -704,6 +706,8 @@ bool settings_from_json_string(const std::string& json_str, AppSettings& out) {
             read_opt(g, "outputDir", out.general.output_dir);
             read_opt(g, "openGuiOnStartup", out.general.open_gui_on_startup);
             read_opt(g, "autostart", out.general.autostart);
+            read_opt(g, "autoCheckUpdates", out.general.auto_check_updates);
+            read_opt(g, "lastUpdateCheckEpoch", out.general.last_update_check_epoch);
         }
         return true;
     } catch (...) {

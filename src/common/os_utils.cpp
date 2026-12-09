@@ -162,14 +162,37 @@ void open_folder(const std::filesystem::path& dir) {
 
 bool spawn_detached(const std::filesystem::path& exe, const std::vector<std::string>& args) {
 #ifdef _WIN32
+    auto append_win_arg = [](std::wstring& out, const std::wstring& arg) {
+        if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
+            out += arg;
+            return;
+        }
+        out.push_back(L'"');
+        for (size_t i = 0;; ++i) {
+            size_t bs = 0;
+            while (i < arg.size() && arg[i] == L'\\') {
+                ++bs;
+                ++i;
+            }
+            if (i == arg.size()) {
+                out.append(bs * 2, L'\\');
+                break;
+            }
+            if (arg[i] == L'"') {
+                out.append(bs * 2 + 1, L'\\');
+                out.push_back(L'"');
+            } else {
+                out.append(bs, L'\\');
+                out.push_back(arg[i]);
+            }
+        }
+        out.push_back(L'"');
+    };
+
     std::wstring cmd = L"\"" + exe.wstring() + L"\"";
     for (const auto& a : args) {
-        cmd += L" ";
-        if (a.find(' ') != std::string::npos) {
-            cmd += L"\"" + utf8_to_wide(a) + L"\"";
-        } else {
-            cmd += utf8_to_wide(a);
-        }
+        cmd.push_back(L' ');
+        append_win_arg(cmd, utf8_to_wide(a));
     }
     STARTUPINFOW si{};
     si.cb = sizeof(si);

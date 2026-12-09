@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
-project(OSMV VERSION 5.1.0 LANGUAGES CXX)
+set(OSMV_VERSION "5.2.0" CACHE STRING "OSMV semantic version (MAJOR.MINOR.PATCH)")
+string(REGEX REPLACE "^v" "" OSMV_VERSION_CLEAN "${OSMV_VERSION}")
+project(OSMV VERSION ${OSMV_VERSION_CLEAN} LANGUAGES CXX)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -29,6 +31,7 @@ set(OSMV_COMMON_SOURCES
     src/common/obs_widget.cpp
     src/common/os_utils.cpp
     src/common/settings.cpp
+    src/common/updater.cpp
 )
 
 if(WIN32)

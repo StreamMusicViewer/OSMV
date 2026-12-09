@@ -2,11 +2,14 @@
 #include "locale.hpp"
 #include "common/os_utils.hpp"
 #include "common/settings.hpp"
+#include "common/updater.hpp"
 #include "common/version.hpp"
 #include "IconsFontAwesome6.h"
 #include "imgui_stdlib.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <ctime>
 
 namespace osmv::gui {
 
@@ -101,6 +104,180 @@ void render_view_settings(GuiAppState& st) {
         if (toggle_switch(ui, "##set_autostart", tr(lang, "set_autostart"), &g.autostart)) {
             os::set_autostart(g.autostart);
             st.mark_changed_immediate();
+        }
+    }
+    end_card();
+
+    // ── Automatic Updates Card ───────────────────────────────────────────────
+    if (begin_card(ui, "##set_updates")) {
+        section_title(ui, tr(lang, "upd_card"), tr(lang, "upd_sub"));
+
+        const auto& up = st.update_snap;
+        const auto phase = up.phase;
+
+        ImGui::PushFont(ui.font_small);
+        ImGui::TextColored(c.text_sub, "%s: v" OSMV_VERSION_STR, tr(lang, "upd_current_ver"));
+        ImGui::PopFont();
+        ImGui::SameLine(0, 12);
+
+        switch (phase) {
+            case updater::UpdatePhase::Checking:
+                status_pill(c, tr(lang, "upd_checking"), c.accent);
+                ui.animating = true;
+                break;
+            case updater::UpdatePhase::UpToDate:
+                status_pill(c, tr(lang, "upd_up_to_date"), c.success);
+                break;
+            case updater::UpdatePhase::UpdateAvailable: {
+                std::string lbl = std::string(tr(lang, "upd_available")) + ": " + up.release.tag_name;
+                status_pill(c, lbl.c_str(), c.accent);
+                break;
+            }
+            case updater::UpdatePhase::Downloading:
+                status_pill(c, tr(lang, "upd_downloading"), c.accent);
+                ui.animating = true;
+                break;
+            case updater::UpdatePhase::Verifying:
+                status_pill(c, tr(lang, "upd_verifying"), c.accent);
+                ui.animating = true;
+                break;
+            case updater::UpdatePhase::Extracting:
+                status_pill(c, tr(lang, "upd_extracting"), c.accent);
+                ui.animating = true;
+                break;
+            case updater::UpdatePhase::ReadyToApply:
+                status_pill(c, tr(lang, "upd_restarting"), c.success);
+                ui.animating = true;
+                break;
+            case updater::UpdatePhase::Error:
+                status_pill(c, tr(lang, "upd_err_prefix"), c.danger);
+                break;
+            case updater::UpdatePhase::Idle:
+            default:
+                break;
+        }
+
+        ImGui::Dummy(ImVec2(0, 6));
+        if (toggle_switch(ui, "##set_autoupdate", tr(lang, "upd_auto_check"), &g.auto_check_updates)) {
+            st.mark_changed_immediate();
+        }
+
+        const bool busy = (phase == updater::UpdatePhase::Checking ||
+                           phase == updater::UpdatePhase::Downloading ||
+                           phase == updater::UpdatePhase::Verifying ||
+                           phase == updater::UpdatePhase::Extracting ||
+                           phase == updater::UpdatePhase::ReadyToApply);
+
+        if (!busy) {
+            ImGui::Dummy(ImVec2(0, 6));
+            std::string chk_lbl = std::string(ICON_FA_ARROWS_ROTATE "  ") + tr(lang, "upd_check_now");
+            if (subtle_button(c, chk_lbl.c_str())) {
+                g.last_update_check_epoch = static_cast<int64_t>(std::time(nullptr));
+                st.mark_changed_debounced();
+                st.updater.check_async(true);
+            }
+        }
+
+        if (phase == updater::UpdatePhase::UpdateAvailable) {
+            ImGui::Dummy(ImVec2(0, 8));
+            if (!up.release.release_notes.empty()) {
+                ImGui::PushFont(ui.font_small);
+                ImGui::TextColored(c.text_sub, "%s", tr(lang, "upd_changelog"));
+                ImGui::PopFont();
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, c.bg_input);
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 8));
+                if (ImGui::BeginChild("##upd_notes", ImVec2(-1, 110),
+                                      ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding)) {
+                    ImGui::PushFont(ui.font_small);
+                    ImGui::PushStyleColor(ImGuiCol_Text, c.text_sub);
+                    ImGui::TextWrapped("%s", up.release.release_notes.c_str());
+                    ImGui::PopStyleColor();
+                    ImGui::PopFont();
+                }
+                ImGui::EndChild();
+                ImGui::PopStyleVar();
+                ImGui::PopStyleColor();
+                ImGui::Dummy(ImVec2(0, 6));
+            }
+
+            if (up.install_writable) {
+                std::string inst_lbl = std::string(ICON_FA_CLOUD_ARROW_DOWN "  ") +
+                                       tr(lang, "upd_install_btn") + " (" + up.release.tag_name + ")";
+                if (accent_button(c, inst_lbl.c_str())) {
+                    st.updater.start_install_async();
+                }
+                ImGui::SameLine(0, 8);
+                std::string gh_lbl = std::string(ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE "  ") + tr(lang, "upd_open_github");
+                if (subtle_button(c, gh_lbl.c_str())) {
+                    os::open_url_in_browser(up.release.html_url);
+                }
+            } else {
+                ImGui::TextColored(c.warning, ICON_FA_TRIANGLE_EXCLAMATION "  %s", tr(lang, "upd_readonly_hint"));
+                ImGui::Dummy(ImVec2(0, 4));
+                std::string gh_lbl = std::string(ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE "  ") + tr(lang, "upd_open_github");
+                if (accent_button(c, gh_lbl.c_str())) {
+                    os::open_url_in_browser(up.release.html_url);
+                }
+            }
+        } else if (phase == updater::UpdatePhase::Downloading ||
+                   phase == updater::UpdatePhase::Verifying ||
+                   phase == updater::UpdatePhase::Extracting ||
+                   phase == updater::UpdatePhase::ReadyToApply) {
+            ImGui::Dummy(ImVec2(0, 8));
+            float frac = 0.0f;
+            char prog_buf[96] = "";
+            if (phase == updater::UpdatePhase::Downloading) {
+                double dl_mb = static_cast<double>(up.downloaded_bytes) / (1024.0 * 1024.0);
+                if (up.total_bytes > 0) {
+                    frac = std::clamp(static_cast<float>(up.downloaded_bytes) / static_cast<float>(up.total_bytes), 0.0f, 1.0f);
+                    double tot_mb = static_cast<double>(up.total_bytes) / (1024.0 * 1024.0);
+                    std::snprintf(prog_buf, sizeof(prog_buf), "%.1f / %.1f MB (%.0f%%)", dl_mb, tot_mb, frac * 100.0f);
+                } else {
+                    std::snprintf(prog_buf, sizeof(prog_buf), "%.1f MB", dl_mb);
+                }
+            } else if (phase == updater::UpdatePhase::Verifying) {
+                frac = 0.92f;
+                std::snprintf(prog_buf, sizeof(prog_buf), "%s", tr(lang, "upd_verifying"));
+            } else if (phase == updater::UpdatePhase::Extracting) {
+                frac = 0.97f;
+                std::snprintf(prog_buf, sizeof(prog_buf), "%s", tr(lang, "upd_extracting"));
+            } else {
+                frac = 1.0f;
+                std::snprintf(prog_buf, sizeof(prog_buf), "%s", tr(lang, "upd_restarting"));
+            }
+
+            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, c.accent);
+            ImGui::ProgressBar(frac, ImVec2(-1, 22), prog_buf);
+            ImGui::PopStyleColor();
+
+            if (phase == updater::UpdatePhase::Downloading) {
+                ImGui::Dummy(ImVec2(0, 4));
+                if (danger_button(c, tr(lang, "upd_cancel"))) {
+                    st.updater.cancel();
+                }
+            }
+        } else if (phase == updater::UpdatePhase::Error) {
+            ImGui::Dummy(ImVec2(0, 6));
+            ImGui::TextColored(c.danger, "%s", up.error.c_str());
+            ImGui::Dummy(ImVec2(0, 6));
+            if (!up.release.asset_url.empty() && up.install_writable) {
+                if (accent_button(c, tr(lang, "upd_retry"))) {
+                    st.updater.start_install_async();
+                }
+                ImGui::SameLine(0, 8);
+            } else {
+                if (accent_button(c, tr(lang, "upd_retry"))) {
+                    st.updater.check_async(true);
+                }
+                ImGui::SameLine(0, 8);
+            }
+            const std::string& gh_url = up.release.html_url.empty()
+                                            ? std::string(updater::kGithubReleasesPage)
+                                            : up.release.html_url;
+            std::string gh_lbl = std::string(ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE "  ") + tr(lang, "upd_open_github");
+            if (subtle_button(c, gh_lbl.c_str())) {
+                os::open_url_in_browser(gh_url);
+            }
         }
     }
     end_card();

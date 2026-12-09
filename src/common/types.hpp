@@ -214,6 +214,8 @@ struct GeneralSettings {
     std::string output_dir;      // empty -> shared/dynamic_text
     bool open_gui_on_startup = true;
     bool autostart = false;
+    bool auto_check_updates = true;
+    int64_t last_update_check_epoch = 0;
 };
 
 struct AppSettings {

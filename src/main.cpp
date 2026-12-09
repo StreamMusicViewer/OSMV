@@ -1,5 +1,6 @@
 #include "daemon/daemon_main.hpp"
 #include "common/os_utils.hpp"
+#include "common/updater.hpp"
 
 #ifdef _WIN32
 #include "gui/gui_main.hpp"
@@ -21,6 +22,23 @@
 
 namespace {
 int dispatch_args(const std::vector<std::string>& args) {
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--apply-update" && i + 2 < args.size()) {
+            uint32_t caller_pid = 0;
+            if (i + 3 < args.size()) {
+                try {
+                    caller_pid = static_cast<uint32_t>(std::stoul(args[i + 3]));
+                } catch (...) {
+                    caller_pid = 0;
+                }
+            }
+            return osmv::updater::run_apply_update(
+                osmv::os::path_from_utf8(args[i + 1]),
+                osmv::os::path_from_utf8(args[i + 2]),
+                caller_pid);
+        }
+    }
+
     bool is_gui = false;
     bool is_silent = false;
     for (const auto& a : args) {

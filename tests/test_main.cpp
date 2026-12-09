@@ -2,6 +2,7 @@
 #include "common/obs_widget.hpp"
 #include "common/settings.hpp"
 #include "common/types.hpp"
+#include "common/updater.hpp"
 #include "common/version.hpp"
 
 #include <cassert>
@@ -270,6 +271,127 @@ int main() {
         std::string ver(OSMV_VERSION_STR);
         CHECK(!ver.empty());
         CHECK(ver.find('.') != std::string::npos);
+    }
+
+    // 12. Auto-updater: SemVer, SHA-256, GitHub release JSON, safe payload copy & settings roundtrip
+    {
+        auto v1 = updater::parse_semver("v5.2.0");
+        auto v2 = updater::parse_semver("5.1.9");
+        auto vpre = updater::parse_semver("v5.2.0-beta.1");
+        CHECK(v1.valid && v1.major == 5 && v1.minor == 2 && v1.patch == 0 && v1.prerelease.empty());
+        CHECK(v2.valid && v2.major == 5 && v2.minor == 1 && v2.patch == 9);
+        CHECK(vpre.valid && vpre.prerelease == "beta.1");
+        CHECK(!updater::parse_semver("invalid-tag").valid);
+
+        CHECK(updater::is_newer_version(v1, v2));
+        CHECK(!updater::is_newer_version(v2, v1));
+        CHECK(!updater::is_newer_version(v1, v1));
+        CHECK(!updater::is_newer_version(vpre, v2)); // ignore prerelease when current is stable
+        CHECK(updater::is_newer_version(v1, vpre));  // stable 5.2.0 is newer than 5.2.0-beta.1
+
+        // FIPS 180-4 SHA-256 standard vector: "abc"
+        const char* abc = "abc";
+        CHECK(updater::sha256_bytes(reinterpret_cast<const uint8_t*>(abc), 3) ==
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+        auto tmp_hash_file = std::filesystem::temp_directory_path() / "osmv_test_sha256.bin";
+        {
+            std::ofstream hf(tmp_hash_file, std::ios::binary | std::ios::trunc);
+            hf.write("abc", 3);
+        }
+        CHECK(updater::sha256_file(tmp_hash_file) ==
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        std::error_code ec;
+        std::filesystem::remove(tmp_hash_file, ec);
+
+        std::string sums =
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA  OSMV_v5.2.0_linux.tar.gz\n"
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad *OSMV_v5.2.0_win.zip\n";
+        CHECK(updater::find_expected_sha256(sums, "OSMV_v5.2.0_win.zip") ==
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        CHECK(updater::find_expected_sha256(sums, "OSMV_v5.2.0_linux.tar.gz") ==
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        CHECK(updater::find_expected_sha256(sums, "missing.zip").empty());
+
+        const char* gh_json = R"({
+            "tag_name": "v5.2.0",
+            "name": "OSMV v5.2.0",
+            "draft": false,
+            "prerelease": false,
+            "html_url": "https://github.com/StreamMusicViewer/OSMV/releases/tag/v5.2.0",
+            "body": "Bug fixes and improvements",
+            "assets": [
+                {"name": "OSMV_v5.2.0_win.zip", "browser_download_url": "https://example.com/win.zip", "size": 12345},
+                {"name": "OSMV_v5.2.0_linux.tar.gz", "browser_download_url": "https://example.com/linux.tar.gz", "size": 23456},
+                {"name": "OSMV_v5.2.0_macos.tar.gz", "browser_download_url": "https://example.com/macos.tar.gz", "size": 34567},
+                {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/SHA256SUMS.txt", "size": 300}
+            ]
+        })";
+        updater::ReleaseInfo rel;
+        std::string perr;
+        CHECK(updater::parse_github_release_json(gh_json, "_win.zip", rel, perr));
+        CHECK(rel.tag_name == "v5.2.0");
+        CHECK(rel.asset_name == "OSMV_v5.2.0_win.zip");
+        CHECK(rel.asset_url == "https://example.com/win.zip");
+        CHECK(rel.sha256sums_url == "https://example.com/SHA256SUMS.txt");
+
+        const char* draft_json = R"({"tag_name":"v5.2.0","draft":true,"prerelease":false,"assets":[]})";
+        CHECK(!updater::parse_github_release_json(draft_json, "_win.zip", rel, perr));
+
+        // Safe payload copy preserves user settings & dynamic_text
+        auto test_root = std::filesystem::temp_directory_path() / "osmv_update_copy_test";
+        std::filesystem::remove_all(test_root, ec);
+        auto payload_dir = test_root / "payload";
+        auto install_dir = test_root / "install";
+        std::filesystem::create_directories(payload_dir / "shared", ec);
+        std::filesystem::create_directories(install_dir / "shared" / "dynamic_text", ec);
+
+        auto write_str = [](const std::filesystem::path& p, const std::string& data) {
+            std::ofstream f(p, std::ios::binary | std::ios::trunc);
+            f.write(data.data(), static_cast<std::streamsize>(data.size()));
+        };
+        auto read_str = [](const std::filesystem::path& p) {
+            std::ifstream f(p, std::ios::binary);
+            return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        };
+
+#ifdef _WIN32
+        write_str(payload_dir / "OSMV.exe", "NEW_BIN");
+        write_str(install_dir / "OSMV.exe", "OLD_BIN");
+#else
+        write_str(payload_dir / "osmv", "NEW_DAEMON");
+        write_str(payload_dir / "osmv-gui", "NEW_GUI");
+        write_str(install_dir / "osmv", "OLD_DAEMON");
+        write_str(install_dir / "osmv-gui", "OLD_GUI");
+#endif
+        write_str(payload_dir / "shared" / "index.html", "<html>new</html>");
+        write_str(install_dir / "shared" / "index.html", "<html>old</html>");
+        write_str(install_dir / "shared" / "settings.json", "{\"user\":true}");
+        write_str(install_dir / "shared" / "widget_config.json", "{\"custom\":1}");
+        write_str(install_dir / "shared" / "dynamic_text" / "PlayingNow.txt", "KeepMe");
+
+        std::string cerr;
+        CHECK(updater::copy_staged_update_files(payload_dir, install_dir, cerr));
+#ifdef _WIN32
+        CHECK(read_str(install_dir / "OSMV.exe") == "NEW_BIN");
+#else
+        CHECK(read_str(install_dir / "osmv") == "NEW_DAEMON");
+        CHECK(read_str(install_dir / "osmv-gui") == "NEW_GUI");
+#endif
+        CHECK(read_str(install_dir / "shared" / "index.html") == "<html>new</html>");
+        CHECK(read_str(install_dir / "shared" / "settings.json") == "{\"user\":true}");
+        CHECK(read_str(install_dir / "shared" / "widget_config.json") == "{\"custom\":1}");
+        CHECK(read_str(install_dir / "shared" / "dynamic_text" / "PlayingNow.txt") == "KeepMe");
+        std::filesystem::remove_all(test_root, ec);
+
+        // GeneralSettings auto-update fields roundtrip
+        AppSettings us;
+        us.general.auto_check_updates = false;
+        us.general.last_update_check_epoch = 1796770000LL;
+        AppSettings us2;
+        CHECK(cfg::settings_from_json_string(cfg::settings_to_json_string(us, false), us2));
+        CHECK(!us2.general.auto_check_updates);
+        CHECK(us2.general.last_update_check_epoch == 1796770000LL);
     }
 
     std::cout << "All OSMV C++ unit tests passed!\n";

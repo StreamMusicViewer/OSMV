@@ -4,6 +4,7 @@
 #include "theme.hpp"
 #include "twitch_oauth.hpp"
 #include "common/types.hpp"
+#include "common/updater.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -77,6 +78,10 @@ struct GuiAppState {
     std::unique_ptr<TwitchOAuthListener> twitch_oauth;
     std::string twitch_oauth_msg;
     bool twitch_oauth_ok = true;
+
+    // GitHub Auto-Updater
+    updater::UpdateManager updater;
+    updater::UpdateSnapshot update_snap;
 
     void mark_changed_immediate();
     void mark_changed_debounced();

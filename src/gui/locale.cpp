@@ -275,6 +275,28 @@ const std::unordered_map<std::string_view, LangPair>& dict() {
         {"set_open_gui", {"Ouvrir l'interface automatiquement au lancement", "Open GUI automatically on launch"}},
         {"set_autostart", {"Lancer OSMV au démarrage du système (en arrière-plan)", "Start OSMV with system (in background)"}},
 
+        // Updates
+        {"upd_card", {"Mises à jour automatiques (GitHub)", "Automatic Updates (GitHub)"}},
+        {"upd_sub", {"Vérifie les nouvelles releases GitHub, contrôle l'intégrité SHA-256 et met à jour en un clic.", "Checks GitHub Releases, verifies SHA-256 checksums, and updates in one click."}},
+        {"upd_current_ver", {"Version installée", "Installed version"}},
+        {"upd_auto_check", {"Vérifier automatiquement les mises à jour au lancement", "Automatically check for updates on startup"}},
+        {"upd_check_now", {"Vérifier maintenant", "Check now"}},
+        {"upd_checking", {"Vérification en cours...", "Checking for updates..."}},
+        {"upd_up_to_date", {"À jour", "Up to date"}},
+        {"upd_available", {"Nouvelle version disponible", "New version available"}},
+        {"upd_install_btn", {"Télécharger et installer", "Download & Install"}},
+        {"upd_open_github", {"Voir sur GitHub", "View on GitHub"}},
+        {"upd_downloading", {"Téléchargement de la mise à jour...", "Downloading update..."}},
+        {"upd_verifying", {"Vérification SHA-256...", "Verifying SHA-256..."}},
+        {"upd_extracting", {"Extraction des fichiers...", "Extracting files..."}},
+        {"upd_restarting", {"Application de la mise à jour et redémarrage...", "Applying update and restarting..."}},
+        {"upd_cancel", {"Annuler", "Cancel"}},
+        {"upd_retry", {"Réessayer", "Retry"}},
+        {"upd_readonly_hint", {"Dossier d'installation en lecture seule : téléchargez la mise à jour manuellement depuis GitHub.", "Install folder is read-only: download the update manually from GitHub."}},
+        {"upd_changelog", {"Notes de version", "Release notes"}},
+        {"upd_sidebar_pill", {"Mise à jour", "Update"}},
+        {"upd_err_prefix", {"Erreur de mise à jour", "Update error"}},
+
         // Help
         {"help_title", {"À propos d'OSMV & Guide OBS", "About OSMV & OBS Guide"}},
         {"help_sub", {"Moteur natif C++20 ultra-léger + modules Snaz intégrés.", "Ultra-lightweight native C++20 engine with integrated Snaz modules."}},

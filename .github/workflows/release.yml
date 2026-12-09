@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v5.1.0)'
+        description: 'Release tag to publish (e.g. v5.2.0)'
         required: true
         type: string
 
@@ -29,7 +29,11 @@ jobs:
       - name: Configure and build (Release)
         shell: pwsh
         run: |
-          cmake -B windows/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          $tag = if ("${{ inputs.tag }}" -ne "") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $ver = $tag -replace '^v', ''
+          $verArgs = @()
+          if ($ver -match '^\d+\.\d+\.\d+$') { $verArgs = @("-DOSMV_VERSION=$ver") }
+          cmake -B windows/build -G Ninja -DCMAKE_BUILD_TYPE=Release @verArgs
           cmake --build windows/build --clean-first -j
           ctest --test-dir windows/build --output-on-failure
 
@@ -66,7 +70,11 @@ jobs:
 
       - name: Configure, build and test (Release)
         run: |
-          cmake -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          VER_ARGS=""
+          if [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then VER_ARGS="-DOSMV_VERSION=$VER"; fi
+          cmake -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release $VER_ARGS
           cmake --build linux/build -j"$(nproc)"
           ctest --test-dir linux/build --output-on-failure
 
@@ -99,7 +107,11 @@ jobs:
 
       - name: Configure, build and test (Release)
         run: |
-          cmake -B macos/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="/opt/homebrew;/usr/local"
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          VER_ARGS=""
+          if [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then VER_ARGS="-DOSMV_VERSION=$VER"; fi
+          cmake -B macos/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="/opt/homebrew;/usr/local" $VER_ARGS
           cmake --build macos/build -j
           ctest --test-dir macos/build --output-on-failure
 
