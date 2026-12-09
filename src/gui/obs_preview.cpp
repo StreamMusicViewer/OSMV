@@ -284,16 +284,40 @@ void render_obs_widget_preview(GuiAppState& st) {
     if (st.obs_preview_demo ? accent_button(c, tr(lang, "obs_mode_demo")) : subtle_button(c, tr(lang, "obs_mode_demo"))) {
         st.obs_preview_demo = true;
     }
-    ImGui::SameLine(0, 14);
-    const char* bg_labels[3] = {tr(lang, "obs_bg_checker"), tr(lang, "obs_bg_dark"), tr(lang, "obs_bg_light")};
-    for (int i = 0; i < 3; ++i) {
-        if (i > 0) ImGui::SameLine(0, 4);
-        bool sel = (st.obs_preview_backdrop == i);
-        if (sel ? accent_button(c, bg_labels[i]) : subtle_button(c, bg_labels[i])) {
-            st.obs_preview_backdrop = i;
+    const float btn_w = 32.0f;
+    const float btn_gap = 4.0f;
+    const float group_w = 3.0f * btn_w + 2.0f * btn_gap;
+    ImGui::SameLine(0, 8);
+    {
+        float rem = ImGui::GetContentRegionAvail().x;
+        if (rem > group_w) {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + rem - group_w);
         }
     }
-    ImGui::PopStyleVar(2);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 4));
+    const char* bg_icons[3] = {
+        ICON_FA_CHESS_BOARD "##obs_bg_0",
+        ICON_FA_MOON "##obs_bg_1",
+        ICON_FA_SUN "##obs_bg_2"
+    };
+    const char* bg_tips[3] = {
+        tr(lang, "obs_bg_checker"),
+        tr(lang, "obs_bg_dark"),
+        tr(lang, "obs_bg_light")
+    };
+    for (int i = 0; i < 3; ++i) {
+        if (i > 0) ImGui::SameLine(0, btn_gap);
+        bool sel = (st.obs_preview_backdrop == i);
+        if (sel ? accent_button(c, bg_icons[i], ImVec2(btn_w, 0.0f))
+                : subtle_button(c, bg_icons[i], ImVec2(btn_w, 0.0f))) {
+            st.obs_preview_backdrop = i;
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+            ImGui::SetTooltip("%s", bg_tips[i]);
+        }
+    }
+    ImGui::PopStyleVar(3);
 
     ImGui::Dummy(ImVec2(0, 4));
 

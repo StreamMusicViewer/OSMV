@@ -54,7 +54,7 @@ const ImWchar* fa_icon_ranges() {
             ICON_FA_DESKTOP, ICON_FA_FILE_LINES, ICON_FA_HEADPHONES, ICON_FA_WAVE_SQUARE,
             ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE, ICON_FA_CODE, ICON_FA_BOOKMARK,
             ICON_FA_LAYER_GROUP, ICON_FA_WAND_MAGIC_SPARKLES,
-            ICON_FA_CHEVRON_LEFT, ICON_FA_CHEVRON_RIGHT
+            ICON_FA_CHEVRON_LEFT, ICON_FA_CHEVRON_RIGHT, ICON_FA_CHESS_BOARD
         };
         for (const char* ic : icons) builder.AddText(ic);
         builder.BuildRanges(&ranges);
